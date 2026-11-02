@@ -10,10 +10,29 @@ const API = axios.create({
 
 API.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('reusecampus_token');
-    if (token) {
+    const rawToken = localStorage.getItem('reusecampus_token');
+    const token =
+      rawToken && rawToken !== 'null' && rawToken !== 'undefined' && rawToken.trim() !== ''
+        ? rawToken.trim()
+        : null;
+
+    // Public listings endpoints should NEVER send Authorization header
+    const isPublicListingsGet =
+      config.method?.toLowerCase() === 'get' &&
+      (config.url === '/listings' ||
+        config.url === '/listings/' ||
+        config.url?.startsWith('/listings?') ||
+        config.url?.startsWith('/listings/?') ||
+        (config.url?.startsWith('/listings/') &&
+          !config.url?.includes('/my') &&
+          !config.url?.includes('/user')));
+
+    if (token && !isPublicListingsGet && !config.skipAuth) {
       config.headers.Authorization = `Bearer ${token}`;
+    } else {
+      delete config.headers.Authorization;
     }
+
     // Allow browser/axios to set proper multipart/form-data boundary for FormData
     if (config.data instanceof FormData) {
       delete config.headers['Content-Type'];
@@ -30,12 +49,13 @@ API.interceptors.response.use(
     const status = error.response?.status;
     const url = error.config?.url || '';
 
-    // Ignore 401s on auth credential and recovery endpoints
+    // Ignore 401s on auth credential and recovery endpoints as well as public listings
     const isAuthExempt =
       url.includes('/auth/login') ||
       url.includes('/auth/register') ||
       url.includes('/auth/forgot-password') ||
-      url.includes('/auth/reset-password');
+      url.includes('/auth/reset-password') ||
+      (url.includes('/listings') && !url.includes('/listings/my') && !url.includes('/listings/user'));
 
     if (status === 401 && !isAuthExempt) {
       // Clear client session tokens
@@ -148,20 +168,29 @@ export const toggleWishlistApi = toggleSaveItem;
    ========================================================================== */
 
 /**
- * Retrieve listings with search, filter, and pagination options
+ * Retrieve listings with search, filter, and pagination options (PUBLIC endpoint, no JWT)
  * @param {Object} [params] - Query parameters
+ * @param {Object} [config] - Optional axios request config
  */
-export const getListings = async (params) => {
-  return API.get('/listings', { params });
+export const getListings = async (params, config = {}) => {
+  return API.get('/listings', {
+    params,
+    skipAuth: true,
+    ...config,
+  });
 };
 export const getListingsApi = getListings;
 
 /**
- * Retrieve single listing by ID and increment views counter
+ * Retrieve single listing by ID and increment views counter (PUBLIC endpoint, no JWT)
  * @param {string} id - Listing MongoDB ID
+ * @param {Object} [config] - Optional axios request config
  */
-export const getListingById = async (id) => {
-  return API.get(`/listings/${id}`);
+export const getListingById = async (id, config = {}) => {
+  return API.get(`/listings/${id}`, {
+    skipAuth: true,
+    ...config,
+  });
 };
 export const getListingByIdApi = getListingById;
 

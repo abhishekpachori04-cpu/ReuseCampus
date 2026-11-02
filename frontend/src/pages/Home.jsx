@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { getListings } from '../services/api';
 import { useDebounce } from '../hooks/useDebounce';
-import useAuth from '../context/useAuth';
 import useWishlist from '../hooks/useWishlist';
 import ListingCard from '../components/listings/ListingCard';
 import ListingFilterBar from '../components/listings/ListingFilterBar';
@@ -114,7 +113,8 @@ const Home = () => {
           if (!isAppending) setListings([]);
           setHasMore(false);
         }
-      } catch {
+      } catch (err) {
+        console.error('[Home] Failed to load listings:', err);
         setError('Unable to load listings. Please check your network connection.');
       } finally {
         setLoading(false);

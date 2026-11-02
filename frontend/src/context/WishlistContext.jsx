@@ -106,8 +106,9 @@ export const WishlistProvider = ({ children }) => {
         return updated;
       });
 
-      // If authenticated, persist to backend API in background
-      if (localStorage.getItem('reusecampus_token')) {
+      // If authenticated with a valid token, persist to backend API in background
+      const token = localStorage.getItem('reusecampus_token');
+      if (token && token !== 'null' && token !== 'undefined' && token.trim() !== '') {
         toggleSaveItemApi(stringId).catch((err) => {
           console.warn('[Wishlist] Failed to sync toggle with backend API:', err.message);
         });

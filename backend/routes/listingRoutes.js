@@ -16,15 +16,18 @@ import { uploadSingleImage } from '../middlewares/uploadMiddleware.js';
 const router = express.Router();
 
 // PRD Section 24.2: Listings API Endpoints
+// PUBLIC: Fetch all listings with search, filter, and pagination (no protect / authMiddleware)
 router.get('/', getListings);
+
+// PUBLIC: Fetch single listing details by ID (no protect / authMiddleware)
+router.get('/:id', getListingById);
 
 // Protected: User's own listings (supporting /my, /user, and /user/my-listings)
 router.get('/my', protect, getMyListings);
 router.get('/user', protect, getMyListings);
 router.get('/user/my-listings', protect, getMyListings);
 
-// Detail, Create, Update, Delete
-router.get('/:id', getListingById);
+// Protected: Create, Update, Delete
 router.post('/', protect, uploadSingleImage('image'), createListing);
 router.put('/:id', protect, uploadSingleImage('image'), updateListing);
 router.delete('/:id', protect, deleteListing);

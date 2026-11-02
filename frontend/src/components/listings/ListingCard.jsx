@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, Heart, CheckCircle2, ArrowRight, Share2, Check } from 'lucide-react';
+import useAuth from '../../context/useAuth';
 import useWishlist from '../../context/useWishlist';
 
 const FALLBACK_IMAGE =
@@ -12,6 +13,7 @@ const FALLBACK_IMAGE =
 const ListingCard = ({ item, listing: propListing }) => {
   const listing = propListing || item;
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [isLoaded, setIsLoaded] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const { isSaved: checkIsSaved, toggleSaveItem } = useWishlist();
@@ -20,6 +22,19 @@ const ListingCard = ({ item, listing: propListing }) => {
   const isFree = Number(listing?.price) === 0;
   const isSaved = checkIsSaved(listing?._id);
   const shareTimerRef = useRef(null);
+
+  const handleHeartClick = (e) => {
+    e.stopPropagation();
+    const token = localStorage.getItem('reusecampus_token');
+    const isAuthenticated = Boolean(user || (token && token !== 'null' && token !== 'undefined' && token.trim() !== ''));
+
+    if (!isAuthenticated) {
+      alert('Please log in to save items to your wishlist.');
+      navigate('/login');
+      return;
+    }
+    toggleSaveItem(listing?._id);
+  };
 
   useEffect(() => {
     return () => {
@@ -148,10 +163,7 @@ const ListingCard = ({ item, listing: propListing }) => {
           {/* Heart Wishlist Button */}
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleSaveItem(listing._id);
-            }}
+            onClick={handleHeartClick}
             aria-label={isSaved ? 'Remove from wishlist' : 'Save to wishlist'}
             className={`p-2 rounded-full backdrop-blur-md transition-all duration-200 cursor-pointer shadow-md active:scale-90 ${
               isSaved

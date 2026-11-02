@@ -12,7 +12,16 @@ export const protect = async (req, res, next) => {
     req.headers.authorization.startsWith('Bearer')
   ) {
     try {
-      token = req.headers.authorization.split(' ')[1];
+      const parts = req.headers.authorization.split(' ');
+      token = parts.length > 1 ? parts[1].trim() : '';
+
+      if (!token || token === 'null' || token === 'undefined') {
+        return res.status(401).json({
+          success: false,
+          message: 'Not authorized, missing bearer token',
+        });
+      }
+
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
       req.user = await User.findById(decoded.id).select('-passwordHash');

@@ -267,7 +267,16 @@ const ListingDetails = () => {
           {/* Wishlist Button */}
           <button
             type="button"
-            onClick={() => toggleSaveItem(listing._id)}
+            onClick={() => {
+              const token = localStorage.getItem('reusecampus_token');
+              const isAuthenticated = Boolean(user || (token && token !== 'null' && token !== 'undefined' && token.trim() !== ''));
+              if (!isAuthenticated) {
+                alert('Please log in to save items to your wishlist.');
+                navigate('/login');
+                return;
+              }
+              toggleSaveItem(listing._id);
+            }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border shadow-sm text-xs font-bold transition-all active:scale-95 cursor-pointer ${
               isSaved
                 ? 'bg-red-50 text-red-600 border-red-200'
