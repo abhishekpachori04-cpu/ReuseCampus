@@ -19,13 +19,15 @@ API.interceptors.request.use(
     // Public listings endpoints should NEVER send Authorization header
     const isPublicListingsGet =
       config.method?.toLowerCase() === 'get' &&
+      !config.url?.includes('/my') &&
+      !config.url?.includes('/user') &&
+      !config.url?.includes('/saved') &&
+      !config.url?.includes('/wishlist') &&
       (config.url === '/listings' ||
         config.url === '/listings/' ||
         config.url?.startsWith('/listings?') ||
         config.url?.startsWith('/listings/?') ||
-        (config.url?.startsWith('/listings/') &&
-          !config.url?.includes('/my') &&
-          !config.url?.includes('/user')));
+        config.url?.startsWith('/listings/'));
 
     if (token && !isPublicListingsGet && !config.skipAuth) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -55,7 +57,11 @@ API.interceptors.response.use(
       url.includes('/auth/register') ||
       url.includes('/auth/forgot-password') ||
       url.includes('/auth/reset-password') ||
-      (url.includes('/listings') && !url.includes('/listings/my') && !url.includes('/listings/user'));
+      (url.includes('/listings') &&
+        !url.includes('/listings/my') &&
+        !url.includes('/listings/user') &&
+        !url.includes('/listings/saved') &&
+        !url.includes('/listings/wishlist'));
 
     if (status === 401 && !isAuthExempt) {
       // Clear client session tokens

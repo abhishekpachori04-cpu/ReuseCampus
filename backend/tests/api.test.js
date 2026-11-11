@@ -27,6 +27,7 @@ const { getSavedItems, toggleSaveItem, getUserProfile, updateUserProfile } = awa
 const { errorHandler, notFound } = await import('../middlewares/errorHandler.js');
 const { uploadSingleImage } = await import('../middlewares/uploadMiddleware.js');
 const { configureCloudinary } = await import('../utils/cloudinary.js');
+const { default: listingRoutes } = await import('../routes/listingRoutes.js');
 const { default: jwt } = await import('jsonwebtoken');
 const { default: bcrypt } = await import('bcryptjs');
 const { generateOtpEmail, generateWelcomeEmail } = await import('../utils/emailTemplates.js');
@@ -329,6 +330,26 @@ describe('=== ReuseCampus Senior Engineering Automated Test Suite ===', () => {
       assert.strictEqual(data.environment, 'test');
       assert.ok(data.timestamp);
       assert.ok(!isNaN(Date.parse(data.timestamp)), 'Timestamp must be a valid ISO date');
+    });
+
+    it('should verify GET /api/listings/my-listings is not intercepted by GET /:id', async () => {
+      const response = await fetch(`${baseUrl}/api/listings/my-listings`);
+      const data = await response.json();
+      // If intercepted by /:id, status would be 400 and message would be "Invalid listing ID format"
+      assert.notStrictEqual(response.status, 400);
+      assert.notStrictEqual(data.message, 'Invalid listing ID format');
+      // Should reach auth guard (protect middleware) returning 401 missing bearer token
+      assert.strictEqual(response.status, 401);
+      assert.match(data.message, /not authorized|missing bearer token/i);
+    });
+
+    it('should verify GET /api/listings/my is not intercepted by GET /:id', async () => {
+      const response = await fetch(`${baseUrl}/api/listings/my`);
+      const data = await response.json();
+      assert.notStrictEqual(response.status, 400);
+      assert.notStrictEqual(data.message, 'Invalid listing ID format');
+      assert.strictEqual(response.status, 401);
+      assert.match(data.message, /not authorized|missing bearer token/i);
     });
   });
 
@@ -1338,6 +1359,26 @@ describe('=== ReuseCampus Senior Engineering Automated Test Suite ===', () => {
         assert.strictEqual(err, undefined);
         done();
       });
+    });
+
+    it('should ensure static listing GET routes are registered BEFORE dynamic /:id route in Express router', () => {
+      const getRoutes = listingRoutes.stack
+        .filter((layer) => layer.route && layer.route.methods.get)
+        .map((layer) => layer.route.path);
+
+      const idIndex = getRoutes.indexOf('/:id');
+      const myIndex = getRoutes.indexOf('/my');
+      const myListingsIndex = getRoutes.indexOf('/my-listings');
+      const userIndex = getRoutes.indexOf('/user');
+      const userMyListingsIndex = getRoutes.indexOf('/user/my-listings');
+
+      assert.ok(idIndex !== -1, 'Dynamic route /:id must be registered');
+      assert.ok(myIndex !== -1, 'Static route /my must be registered');
+      assert.ok(myListingsIndex !== -1, 'Static route /my-listings must be registered');
+      assert.ok(myIndex < idIndex, 'Static route /my must be registered BEFORE dynamic route /:id');
+      assert.ok(myListingsIndex < idIndex, 'Static route /my-listings must be registered BEFORE dynamic route /:id');
+      assert.ok(userIndex < idIndex, 'Static route /user must be registered BEFORE dynamic route /:id');
+      assert.ok(userMyListingsIndex < idIndex, 'Static route /user/my-listings must be registered BEFORE dynamic route /:id');
     });
   });
 

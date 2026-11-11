@@ -700,12 +700,26 @@ export const updateListingStatus = async (req, res) => {
 
 /**
  * @desc    Fetch listings created by current logged-in student
- * @route   GET /api/listings/user/my-listings
+ * @route   GET /api/listings/my, /api/listings/my-listings, /api/listings/user/my-listings
  * @access  Private
  */
 export const getMyListings = async (req, res) => {
   try {
-    const listings = await Listing.find({ seller: req.user._id })
+    const userId = req.user?._id || req.user?.id;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized, user credentials missing',
+      });
+    }
+
+    const listings = await Listing.find({
+      $or: [
+        { seller: userId },
+        { creatorId: userId },
+        { createdBy: userId },
+      ],
+    })
       .populate('seller', 'name email college phone avatar')
       .sort({ createdAt: -1 })
       .lean();
@@ -714,6 +728,7 @@ export const getMyListings = async (req, res) => {
       success: true,
       count: listings.length,
       data: listings,
+      listings,
     });
   } catch (error) {
     console.error('[Get My Listings Error]:', error);
