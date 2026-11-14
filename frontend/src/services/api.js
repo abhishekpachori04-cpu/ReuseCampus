@@ -5,7 +5,7 @@ const API = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 15000,
+  timeout: 30000,
 });
 
 API.interceptors.request.use(
@@ -47,9 +47,27 @@ API.interceptors.request.use(
 // Response interceptor to handle expired sessions and 401 Unauthorized errors cleanly
 API.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     const status = error.response?.status;
     const url = error.config?.url || '';
+    const config = error.config;
+
+    // Detect temporary network error, timeout, or server cold-start status (502, 503, 504)
+    const isNetworkError = !error.response;
+    const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
+    const isServerWakeup = [502, 503, 504].includes(status);
+
+    // If network error, timeout, or server wakeup status on idempotent GET requests, retry once after short delay
+    if (
+      (isNetworkError || isTimeout || isServerWakeup) &&
+      config &&
+      !config._retry &&
+      config.method?.toLowerCase() === 'get'
+    ) {
+      config._retry = true;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      return API(config);
+    }
 
     // Ignore 401s on auth credential and recovery endpoints as well as public listings
     const isAuthExempt =
@@ -63,6 +81,7 @@ API.interceptors.response.use(
         !url.includes('/listings/saved') &&
         !url.includes('/listings/wishlist'));
 
+    // ONLY clear tokens and dispatch auth expiration on explicit 401 Unauthorized
     if (status === 401 && !isAuthExempt) {
       // Clear client session tokens
       localStorage.removeItem('reusecampus_token');
