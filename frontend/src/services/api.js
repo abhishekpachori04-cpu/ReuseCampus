@@ -132,10 +132,19 @@ export const getMeApi = getMe;
 
 /**
  * Request 6-digit OTP for password recovery
- * @param {string} identifier - Registered email or phone number
+ * @param {string|Object} identifierOrPayload - Registered email or phone number
  */
-export const forgotPassword = async (identifier) => {
-  return API.post('/auth/forgot-password', { identifier });
+export const forgotPassword = async (identifierOrPayload) => {
+  const raw =
+    typeof identifierOrPayload === 'string'
+      ? identifierOrPayload
+      : identifierOrPayload?.email ?? identifierOrPayload?.identifier ?? '';
+  const trimmed = String(raw).trim();
+  const normalized = trimmed.includes('@') ? trimmed.toLowerCase() : trimmed;
+  const payload = normalized.includes('@')
+    ? { identifier: normalized, email: normalized }
+    : { identifier: normalized };
+  return API.post('/auth/forgot-password', payload);
 };
 export const forgotPasswordApi = forgotPassword;
 
@@ -145,7 +154,12 @@ export const forgotPasswordApi = forgotPassword;
  * @param {string} otp - 6-digit OTP code
  */
 export const verifyOtp = async (identifier, otp) => {
-  return API.post('/auth/verify-otp', { identifier, otp });
+  const trimmed = String(identifier ?? '').trim();
+  const normalized = trimmed.includes('@') ? trimmed.toLowerCase() : trimmed;
+  const payload = normalized.includes('@')
+    ? { identifier: normalized, email: normalized, otp }
+    : { identifier: normalized, otp };
+  return API.post('/auth/verify-otp', payload);
 };
 export const verifyOtpApi = verifyOtp;
 

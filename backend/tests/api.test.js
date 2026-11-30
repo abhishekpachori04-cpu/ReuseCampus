@@ -916,6 +916,158 @@ describe('=== ReuseCampus Senior Engineering Automated Test Suite ===', () => {
         User.findById = origFindById;
       }
     });
+
+    it('should normalize uppercase and padded email in forgot-password using email payload key', async () => {
+      const origFindOne = User.findOne;
+      const queriedFilters = [];
+
+      User.findOne = async (query) => {
+        queriedFilters.push(query);
+        return {
+          _id: '654321000000000000000001',
+          email: '0902cs241008@rjit.ac.in',
+          resetOtpHash: null,
+          resetOtpExpires: null,
+          resetOtpAttempts: 0,
+          save: async function () {
+            return this;
+          },
+        };
+      };
+
+      try {
+        const payload = { email: '  0902CS241008@RJIT.AC.IN  ' };
+        sanitizeKeys(payload);
+        assert.strictEqual(payload.email, '  0902CS241008@RJIT.AC.IN  ');
+
+        const req = { body: payload };
+        let statusCode = 200;
+        let jsonBody = null;
+        const res = {
+          status(code) {
+            statusCode = code;
+            return this;
+          },
+          json(data) {
+            jsonBody = data;
+            return this;
+          },
+        };
+
+        await forgotPassword(req, res);
+        assert.strictEqual(statusCode, 200);
+        assert.strictEqual(jsonBody.success, true);
+        assert.deepStrictEqual(queriedFilters[0], { email: '0902cs241008@rjit.ac.in' });
+      } finally {
+        User.findOne = origFindOne;
+      }
+    });
+
+    it('should accept normalized email key in verify-otp', async () => {
+      const origFindOne = User.findOne;
+      const queriedFilters = [];
+      const plainOtp = '654321';
+      const testHash = await bcrypt.hash(plainOtp, 10);
+
+      User.findOne = async (query) => {
+        queriedFilters.push(query);
+        return {
+          _id: '654321000000000000000001',
+          email: '0902cs241008@rjit.ac.in',
+          resetOtpHash: testHash,
+          resetOtpExpires: new Date(Date.now() + 600000),
+          resetOtpAttempts: 0,
+          save: async function () {
+            return this;
+          },
+        };
+      };
+
+      try {
+        const req = { body: { email: ' 0902CS241008@RJIT.AC.IN ', otp: plainOtp } };
+        let statusCode = 200;
+        let jsonBody = null;
+        const res = {
+          status(code) {
+            statusCode = code;
+            return this;
+          },
+          json(data) {
+            jsonBody = data;
+            return this;
+          },
+        };
+
+        await verifyOtp(req, res);
+        assert.strictEqual(statusCode, 200);
+        assert.strictEqual(jsonBody.success, true);
+        assert.ok(jsonBody.resetToken);
+        assert.deepStrictEqual(queriedFilters[0], { email: '0902cs241008@rjit.ac.in' });
+      } finally {
+        User.findOne = origFindOne;
+      }
+    });
+
+    it('should return 500 (not 404) and release rate-limit lock when SMTP OTP delivery fails', async () => {
+      const origFindOne = User.findOne;
+      const origEnv = process.env.NODE_ENV;
+      const origHost = process.env.SMTP_HOST;
+      const origPort = process.env.SMTP_PORT;
+      const origUser = process.env.SMTP_USER;
+      const origPass = process.env.SMTP_PASS;
+
+      const testEmail = '0902cs241008@rjit.ac.in';
+      const mockUser = {
+        _id: '654321000000000000000001',
+        email: testEmail,
+        lastOtpSentAt: undefined,
+        resetOtpHash: undefined,
+        resetOtpExpires: undefined,
+        resetOtpAttempts: 0,
+        save: async function () {
+          return this;
+        },
+      };
+
+      User.findOne = async () => mockUser;
+
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.SMTP_HOST = '127.0.0.1';
+        process.env.SMTP_PORT = '1';
+        process.env.SMTP_USER = 'test@rjit.ac.in';
+        process.env.SMTP_PASS = 'invalid-pass';
+
+        const req = { body: { email: testEmail } };
+        let statusCode = 200;
+        let jsonBody = null;
+        const res = {
+          status(code) {
+            statusCode = code;
+            return this;
+          },
+          json(data) {
+            jsonBody = data;
+            return this;
+          },
+        };
+
+        await forgotPassword(req, res);
+        assert.strictEqual(statusCode, 500);
+        assert.strictEqual(jsonBody.success, false);
+        assert.match(jsonBody.message, /unable to send otp email/i);
+        assert.strictEqual(recentEmails.has(testEmail), false);
+        assert.strictEqual(mockUser.lastOtpSentAt, undefined);
+      } finally {
+        recentEmails.delete(testEmail);
+        User.findOne = origFindOne;
+        process.env.NODE_ENV = origEnv;
+        process.env.SMTP_HOST = origHost;
+        process.env.SMTP_PORT = origPort;
+        process.env.SMTP_USER = origUser;
+        process.env.SMTP_PASS = origPass;
+      }
+    });
   });
 
   describe('7. Premium Responsive HTML Email Templates & Onboarding Flow', () => {

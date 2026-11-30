@@ -222,10 +222,21 @@ export const maskEmail = (email) => {
  */
 export const findUserByIdentifier = async (identifier) => {
   if (!identifier || typeof identifier !== 'string') return null;
-  const trimmed = identifier.trim();
+  const trimmed = String(identifier).trim();
+  if (!trimmed) return null;
+
   if (trimmed.includes('@')) {
-    return await User.findOne({ email: trimmed.toLowerCase() });
+    const normalizedEmail = String(trimmed).trim().toLowerCase();
+    const exactUser = await User.findOne({ email: normalizedEmail });
+    if (exactUser) return exactUser;
+
+    // Fallback for any legacy/manually-inserted records stored with mixed-case email
+    const escapedEmail = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return await User.findOne({
+      email: { $regex: new RegExp(`^${escapedEmail}$`, 'i') },
+    });
   }
+
   const digits = trimmed.replace(/\D/g, '');
   if (digits.length >= 10) {
     const last10 = digits.slice(-10);
@@ -243,16 +254,25 @@ export const findUserByIdentifier = async (identifier) => {
  */
 export const forgotPassword = async (req, res) => {
   try {
-    const identifier = req.body?.identifier || req.body?.email;
+    const rawEmail = req.body?.email;
+    const rawIdentifier = req.body?.identifier;
+    const candidate =
+      typeof rawEmail === 'string' && rawEmail.trim()
+        ? rawEmail
+        : rawIdentifier;
 
-    if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
+    if (!candidate || typeof candidate !== 'string' || !candidate.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Please provide your registered RJIT college email or 10-digit mobile number.',
       });
     }
 
-    const user = await findUserByIdentifier(identifier);
+    const normalizedIdentifier = candidate.includes('@')
+      ? String(candidate).trim().toLowerCase()
+      : String(candidate).trim();
+
+    const user = await findUserByIdentifier(normalizedIdentifier);
     if (!user || !user.email) {
       return res.status(404).json({
         success: false,
@@ -291,7 +311,28 @@ export const forgotPassword = async (req, res) => {
     await user.save();
 
     // Dispatch branded campus email containing 6-digit OTP (or console fallback in dev)
-    await sendEmailOtp(user.email, otp);
+    try {
+      await sendEmailOtp(user.email, otp);
+    } catch (emailError) {
+      console.error(
+        `[Forgot Password Email Delivery Error] Failed for ${user.email}:`,
+        emailError?.message || emailError
+      );
+      const status = emailError?.statusCode || 500;
+      if (status !== 429) {
+        user.lastOtpSentAt = undefined;
+        user.resetOtpHash = undefined;
+        user.resetOtpExpires = undefined;
+        await user.save().catch(() => {});
+      }
+      return res.status(status).json({
+        success: false,
+        message:
+          status === 429
+            ? emailError.message
+            : 'Unable to send OTP email right now. Please try again shortly.',
+      });
+    }
 
     // Return masked email confirmation without EVER leaking the OTP
     return res.json({
@@ -300,10 +341,10 @@ export const forgotPassword = async (req, res) => {
       message: 'A 6-digit OTP has been sent to your registered campus email.',
     });
   } catch (error) {
-    console.error('[Forgot Password Error]:', error);
-    return res.status(500).json({
+    console.error('[Forgot Password Error]:', error?.message || error);
+    return res.status(error?.statusCode || 500).json({
       success: false,
-      message: error.message || 'Server Error',
+      message: error?.message || 'Server Error',
     });
   }
 };
@@ -315,7 +356,13 @@ export const forgotPassword = async (req, res) => {
  */
 export const verifyOtp = async (req, res) => {
   try {
-    const { identifier, otp } = req.body;
+    const rawEmail = req.body?.email;
+    const rawIdentifier = req.body?.identifier;
+    const identifier =
+      typeof rawIdentifier === 'string' && rawIdentifier.trim()
+        ? rawIdentifier
+        : rawEmail;
+    const otp = req.body?.otp;
 
     if (!identifier || !otp || typeof identifier !== 'string' || typeof otp !== 'string') {
       return res.status(400).json({
@@ -332,7 +379,11 @@ export const verifyOtp = async (req, res) => {
       });
     }
 
-    const user = await findUserByIdentifier(identifier);
+    const normalizedIdentifier = identifier.includes('@')
+      ? String(identifier).trim().toLowerCase()
+      : String(identifier).trim();
+
+    const user = await findUserByIdentifier(normalizedIdentifier);
     if (!user) {
       return res.status(400).json({
         success: false,
@@ -402,7 +453,11 @@ export const verifyOtp = async (req, res) => {
  */
 export const resetPassword = async (req, res) => {
   try {
-    const { resetToken, newPassword } = req.body;
+    const { resetToken, newPassword, email } = req.body;
+    const normalizedEmail =
+      typeof email === 'string' && email.trim()
+        ? String(email).trim().toLowerCase()
+        : null;
 
     if (!resetToken || !newPassword) {
       return res.status(400).json({
@@ -440,6 +495,13 @@ export const resetPassword = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'User associated with this reset token no longer exists.',
+      });
+    }
+
+    if (normalizedEmail && user.email && String(user.email).trim().toLowerCase() !== normalizedEmail) {
+      return res.status(401).json({
+        success: false,
+        message: 'Email does not match this password reset token.',
       });
     }
 

@@ -148,11 +148,15 @@ const Login = () => {
       return;
     }
 
+    const normalizedIdentifier = cleanIdentifier.includes('@')
+      ? cleanIdentifier.toLowerCase()
+      : cleanIdentifier;
+
     setIsSendingOtp(true);
     setRecoveryLoading(true);
 
     try {
-      const res = await forgotPassword(cleanIdentifier);
+      const res = await forgotPassword(normalizedIdentifier);
 
       if (res.data?.success) {
         setMaskedEmail(res.data.maskedEmail || 'your registered campus email');
@@ -163,10 +167,16 @@ const Login = () => {
         setRecoveryError(res.data?.message || 'Unable to send recovery OTP. Please try again.');
       }
     } catch (err) {
-      setRecoveryError(
-        err.response?.data?.message ||
-          'No student account found with this email or registered phone number.'
-      );
+      const serverMsg = err.response?.data?.message;
+      if (serverMsg) {
+        setRecoveryError(serverMsg);
+      } else if (err.response?.status >= 500) {
+        setRecoveryError('Unable to send OTP email right now. Please try again shortly.');
+      } else if (!err.response) {
+        setRecoveryError('Unable to reach the server. Please check your connection and try again.');
+      } else {
+        setRecoveryError('Unable to send recovery OTP. Please verify your email and try again.');
+      }
     } finally {
       setIsSendingOtp(false);
       setRecoveryLoading(false);
@@ -225,8 +235,13 @@ const Login = () => {
     setResendingOtp(true);
     setRecoveryError('');
 
+    const cleanIdentifier = recoveryIdentifier.trim();
+    const normalizedIdentifier = cleanIdentifier.includes('@')
+      ? cleanIdentifier.toLowerCase()
+      : cleanIdentifier;
+
     try {
-      const res = await forgotPassword(recoveryIdentifier.trim());
+      const res = await forgotPassword(normalizedIdentifier);
 
       if (res.data?.success) {
         setTimerSeconds(600);
@@ -253,10 +268,15 @@ const Login = () => {
       return;
     }
 
+    const cleanIdentifier = recoveryIdentifier.trim();
+    const normalizedIdentifier = cleanIdentifier.includes('@')
+      ? cleanIdentifier.toLowerCase()
+      : cleanIdentifier;
+
     setRecoveryLoading(true);
 
     try {
-      const res = await verifyOtp(recoveryIdentifier.trim(), fullOtp);
+      const res = await verifyOtp(normalizedIdentifier, fullOtp);
 
       if (res.data?.success && res.data?.resetToken) {
         setResetToken(res.data.resetToken);
@@ -594,7 +614,6 @@ const Login = () => {
                   </button>
                   <button
                     type="submit"
-                    onClick={handleRequestOtp}
                     disabled={isSendingOtp}
                     className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition-all cursor-pointer disabled:cursor-not-allowed"
                   >

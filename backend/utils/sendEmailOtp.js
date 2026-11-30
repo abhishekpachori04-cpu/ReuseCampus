@@ -18,8 +18,8 @@ export const sendEmailOtp = async (recipientEmail, otp) => {
     return { mocked: true };
   }
 
-  const smtpUser = process.env.SMTP_USER;
-  const smtpPass = process.env.SMTP_PASS;
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
 
   // Local development fallback if SMTP credentials are not configured
   if (!smtpUser || !smtpPass) {
@@ -37,7 +37,7 @@ export const sendEmailOtp = async (recipientEmail, otp) => {
   }
 
   // In-memory rate-limit lock: check if toEmail received an email within the last 60 seconds
-  const toEmail = recipientEmail ? recipientEmail.toLowerCase().trim() : '';
+  const toEmail = recipientEmail ? String(recipientEmail).toLowerCase().trim() : '';
   const now = Date.now();
   if (recentEmails.has(toEmail)) {
     const lastSent = recentEmails.get(toEmail);
@@ -50,14 +50,18 @@ export const sendEmailOtp = async (recipientEmail, otp) => {
   }
 
   // Create nodemailer transporter with configured SMTP settings
+  const smtpPort = Number.parseInt(process.env.SMTP_PORT || '587', 10) || 587;
   const transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
-    port: parseInt(process.env.SMTP_PORT || '587', 10),
-    secure: parseInt(process.env.SMTP_PORT || '587', 10) === 465,
+    port: smtpPort,
+    secure: smtpPort === 465,
     auth: {
       user: smtpUser,
       pass: smtpPass,
     },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
   });
 
   const mailOptions = {
@@ -70,8 +74,23 @@ export const sendEmailOtp = async (recipientEmail, otp) => {
 
   // Record timestamp immediately before calling transporter.sendMail
   recentEmails.set(toEmail, Date.now());
-  await transporter.sendMail(mailOptions);
-  return { success: true, devFallback: false };
+  try {
+    await transporter.sendMail(mailOptions);
+    return { success: true, devFallback: false };
+  } catch (smtpError) {
+    // Release lock so failed SMTP delivery does not falsely rate-limit the student's retry
+    recentEmails.delete(toEmail);
+    console.error(
+      `[SendEmailOtp SMTP Error] Failed to send OTP email to ${toEmail}:`,
+      smtpError?.message || smtpError
+    );
+    const deliveryError = new Error(
+      `Failed to send OTP email: ${smtpError?.message || 'SMTP delivery error'}`
+    );
+    deliveryError.statusCode = 500;
+    deliveryError.cause = smtpError;
+    throw deliveryError;
+  }
 };
 
 export default sendEmailOtp;
