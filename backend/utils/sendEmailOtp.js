@@ -18,11 +18,12 @@ export const sendEmailOtp = async (recipientEmail, otp) => {
     return { mocked: true };
   }
 
+  const webhookUrl = (process.env.EMAIL_WEBHOOK_URL || '').trim();
   const smtpUser = process.env.SMTP_USER?.trim();
   const smtpPass = process.env.SMTP_PASS?.trim();
 
-  // Local development fallback if SMTP credentials are not configured
-  if (!smtpUser || !smtpPass) {
+  // Local development fallback if neither webhook nor SMTP credentials are configured
+  if (!webhookUrl && (!smtpUser || !smtpPass)) {
     console.info(`
 ┌─────────────────────────────────────────────────────────────┐
 │                [DEV EMAIL OTP FALLBACK]                     │
@@ -49,6 +50,57 @@ export const sendEmailOtp = async (recipientEmail, otp) => {
     }
   }
 
+  const emailSubject = `Your ReuseCampus Password Reset Code: ${otp}`;
+  const emailText = `Your 6-digit password reset verification code for ReuseCampus (RJIT Tekanpur) is: ${otp}\n\nThis code will expire in 10 minutes.\n\nSecurity Notice: Never share this code with anyone.\n\nIf you did not request a password reset, please ignore this email.`;
+  const emailHtml = generateOtpEmail(otp, recipientEmail);
+
+  // Use HTTPS webhook on Render Free Tier (outbound SMTP ports are blocked)
+  if (webhookUrl) {
+    recentEmails.set(toEmail, Date.now());
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          secret: (process.env.EMAIL_WEBHOOK_SECRET || '').trim(),
+          to: recipientEmail,
+          subject: emailSubject,
+          text: emailText,
+          html: emailHtml,
+        }),
+      });
+
+      const rawBody = await res.text();
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBody);
+      } catch {
+        throw new Error(`Invalid webhook response (HTTP ${res.status})`);
+      }
+
+      if (!res.ok || parsed?.success !== true) {
+        throw new Error(parsed?.error || parsed?.message || `Webhook error (HTTP ${res.status})`);
+      }
+
+      return { success: true, devFallback: false };
+    } catch (webhookError) {
+      // Release lock so failed webhook delivery does not falsely rate-limit the student's retry
+      recentEmails.delete(toEmail);
+      console.error(
+        `[SendEmailOtp Webhook Error] Failed to send OTP email to ${toEmail}:`,
+        webhookError?.message || webhookError
+      );
+      const deliveryError = new Error(
+        `Failed to send OTP email: ${webhookError?.message || 'Webhook delivery error'}`
+      );
+      deliveryError.statusCode = 500;
+      deliveryError.cause = webhookError;
+      throw deliveryError;
+    }
+  }
+
   // Create nodemailer transporter with configured SMTP settings
   const smtpPort = Number.parseInt(process.env.SMTP_PORT || '587', 10) || 587;
   const transporter = nodemailer.createTransport({
@@ -67,9 +119,9 @@ export const sendEmailOtp = async (recipientEmail, otp) => {
   const mailOptions = {
     from: `"ReuseCampus Security" <${smtpUser}>`,
     to: recipientEmail,
-    subject: `Your ReuseCampus Password Reset Code: ${otp}`,
-    text: `Your 6-digit password reset verification code for ReuseCampus (RJIT Tekanpur) is: ${otp}\n\nThis code will expire in 10 minutes.\n\nSecurity Notice: Never share this code with anyone.\n\nIf you did not request a password reset, please ignore this email.`,
-    html: generateOtpEmail(otp, recipientEmail),
+    subject: emailSubject,
+    text: emailText,
+    html: emailHtml,
   };
 
   // Record timestamp immediately before calling transporter.sendMail
