@@ -320,16 +320,13 @@ describe('=== ReuseCampus Senior Engineering Automated Test Suite ===', () => {
       assert.strictEqual(typeof app.handle, 'function');
     });
 
-    it('should return 200 OK with online status and ISO timestamp on GET /api/health', async () => {
+    it('should return 200 OK with strictly { ok: true } and Cache-Control: no-store on GET /api/health', async () => {
       const response = await fetch(`${baseUrl}/api/health`);
       assert.strictEqual(response.status, 200);
+      assert.strictEqual(response.headers.get('cache-control'), 'no-store');
 
       const data = await response.json();
-      assert.strictEqual(data.success, true);
-      assert.strictEqual(data.status, 'online');
-      assert.strictEqual(data.environment, 'test');
-      assert.ok(data.timestamp);
-      assert.ok(!isNaN(Date.parse(data.timestamp)), 'Timestamp must be a valid ISO date');
+      assert.deepStrictEqual(data, { ok: true });
     });
 
     it('should verify GET /api/listings/my-listings is not intercepted by GET /:id', async () => {

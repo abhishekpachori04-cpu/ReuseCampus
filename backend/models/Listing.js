@@ -110,6 +110,7 @@ listingSchema.pre('save', function () {
  */
 listingSchema.index({ status: 1, category: 1, createdAt: -1 });
 listingSchema.index({ seller: 1, createdAt: -1 });
+listingSchema.index({ createdAt: -1, _id: -1 });
 listingSchema.index({ title: 'text', description: 'text' });
 
 const Listing = mongoose.model('Listing', listingSchema);

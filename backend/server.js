@@ -112,13 +112,8 @@ app.use('/api', globalApiLimiter);
 
 // Health Check Endpoint (Deployment and uptime monitoring)
 app.get('/api/health', (req, res) => {
-  res.json({
-    success: true,
-    message: 'ReuseCampus API is running',
-    status: 'online',
-    environment: process.env.NODE_ENV || 'development',
-    timestamp: new Date().toISOString(),
-  });
+  res.set('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true });
 });
 
 // Mount API Routes
