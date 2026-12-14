@@ -7,26 +7,53 @@ import {
 } from '../services/api';
 import { AuthContext } from './authContextInstance';
 
-const getCachedUser = () => {
+const getValidToken = () => {
   try {
-    const raw = localStorage.getItem('reusecampus_user');
-    if (!raw) return null;
-    return JSON.parse(raw);
+    const raw = localStorage.getItem('reusecampus_token');
+    if (!raw || raw === 'null' || raw === 'undefined' || raw.trim() === '') {
+      return null;
+    }
+    return raw.trim();
   } catch {
     return null;
   }
 };
 
+const getCachedUser = () => {
+  try {
+    const raw = localStorage.getItem('reusecampus_user');
+    if (!raw || raw === 'null' || raw === 'undefined') {
+      if (raw) {
+        localStorage.removeItem('reusecampus_user');
+      }
+      return null;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      localStorage.removeItem('reusecampus_user');
+      return null;
+    }
+    return parsed;
+  } catch {
+    try {
+      localStorage.removeItem('reusecampus_user');
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  }
+};
+
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(getCachedUser);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(() => (getValidToken() ? getCachedUser() : null));
+  const [loading, setLoading] = useState(() => Boolean(getValidToken() && !getCachedUser()));
 
   // Verify initial user session on mount with resilient cold-start handling
   useEffect(() => {
     let isCancelled = false;
 
-    const checkAuthStatus = async (retryCount = 0) => {
-      const token = localStorage.getItem('reusecampus_token');
+    const checkAuthStatus = async () => {
+      const token = getValidToken();
       if (!token) {
         if (!isCancelled) {
           setUser(null);
@@ -35,10 +62,11 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
-      // Preserve cached user immediately so UI remains logged in during network latency or cold start
+      // Preserve cached user immediately so UI remains logged in without flicker during background verification
       const cached = getCachedUser();
       if (cached && !isCancelled) {
         setUser((prev) => prev || cached);
+        setLoading(false);
       }
 
       try {
@@ -57,38 +85,36 @@ export const AuthProvider = ({ children }) => {
       } catch (error) {
         if (isCancelled) return;
 
-        const status = error.response?.status;
-        const isNetworkError = !error.response;
-        const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
+        const status = error?.response?.status;
+        const isNetworkError = !error?.response;
+        const isTimeout =
+          error?.code === 'ECONNABORTED' ||
+          error?.message?.toLowerCase().includes('timeout');
         const isServerWakeup = [502, 503, 504].includes(status);
 
-        // ONLY clear token and session on explicit 401 Unauthorized (expired/invalid token)
+        // ONLY clear token and session on explicit 401 Unauthorized for the active token
         if (status === 401) {
-          localStorage.removeItem('reusecampus_token');
-          localStorage.removeItem('reusecampus_user');
-          setUser(null);
+          const currentToken = getValidToken();
+          if (!currentToken || currentToken === token) {
+            try {
+              localStorage.removeItem('reusecampus_token');
+              localStorage.removeItem('reusecampus_user');
+            } catch {
+              // ignore
+            }
+            setUser(null);
+          }
           setLoading(false);
           return;
         }
 
-        // For network errors, timeouts, or server cold-start (502, 503, 504), KEEP session intact
+        // For 502/503/504, timeout, or network error, keep cached user logged in without clearing localStorage
         if (isNetworkError || isTimeout || isServerWakeup) {
           if (cached) {
             setUser((prev) => prev || cached);
           }
-
-          // Retry once after a short delay (2.5s) to let server finish waking up
-          if (retryCount < 1) {
-            setTimeout(() => {
-              if (!isCancelled) {
-                checkAuthStatus(retryCount + 1);
-              }
-            }, 2500);
-            return;
-          }
         }
 
-        // Preserve cached user and end loading state
         setLoading(false);
       }
     };
@@ -96,9 +122,14 @@ export const AuthProvider = ({ children }) => {
     checkAuthStatus();
 
     const handleAuthExpired = () => {
-      localStorage.removeItem('reusecampus_token');
-      localStorage.removeItem('reusecampus_user');
+      try {
+        localStorage.removeItem('reusecampus_token');
+        localStorage.removeItem('reusecampus_user');
+      } catch {
+        // ignore
+      }
       setUser(null);
+      setLoading(false);
     };
 
     window.addEventListener('reusecampus-auth-expired', handleAuthExpired);

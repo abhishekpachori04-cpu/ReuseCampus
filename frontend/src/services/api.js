@@ -5,7 +5,7 @@ const API = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 30000,
+  timeout: 65000,
 });
 
 API.interceptors.request.use(
@@ -44,51 +44,75 @@ API.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor to handle expired sessions and 401 Unauthorized errors cleanly
+// Response interceptor to handle transient cold-start retries and guarded 401 session cleanup
 API.interceptors.response.use(
   (response) => response,
   async (error) => {
     const status = error.response?.status;
-    const url = error.config?.url || '';
     const config = error.config;
+    const url = config?.url || '';
 
-    // Detect temporary network error, timeout, or server cold-start status (502, 503, 504)
-    const isNetworkError = !error.response;
-    const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
+    const isTimeout =
+      error.code === 'ECONNABORTED' ||
+      error.message?.toLowerCase().includes('timeout');
+    const isCanceled = axios.isCancel?.(error) || error.code === 'ERR_CANCELED';
+    const isNetworkError = !error.response && !isTimeout && !isCanceled;
     const isServerWakeup = [502, 503, 504].includes(status);
+    const isIdempotentGet = config?.method?.toLowerCase() === 'get';
+    const retryCount = config?._retryCount || 0;
 
-    // If network error, timeout, or server wakeup status on idempotent GET requests, retry once after short delay
+    // Retry ONLY idempotent GET requests on 502/503/504 or transient network errors (not after 65s timeout)
     if (
-      (isNetworkError || isTimeout || isServerWakeup) &&
       config &&
-      !config._retry &&
-      config.method?.toLowerCase() === 'get'
+      isIdempotentGet &&
+      (isServerWakeup || isNetworkError) &&
+      !isTimeout &&
+      retryCount < 2
     ) {
-      config._retry = true;
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      config._retryCount = retryCount + 1;
+      const delay = config._retryCount === 1 ? 1500 : 3000;
+      await new Promise((resolve) => setTimeout(resolve, delay));
       return API(config);
     }
 
-    // Ignore 401s on auth credential and recovery endpoints as well as public listings
+    // Ignore 401s on public auth endpoints and public listings
     const isAuthExempt =
       url.includes('/auth/login') ||
       url.includes('/auth/register') ||
       url.includes('/auth/forgot-password') ||
       url.includes('/auth/reset-password') ||
+      url.includes('/auth/verify-otp') ||
       (url.includes('/listings') &&
         !url.includes('/listings/my') &&
         !url.includes('/listings/user') &&
         !url.includes('/listings/saved') &&
         !url.includes('/listings/wishlist'));
 
-    // ONLY clear tokens and dispatch auth expiration on explicit 401 Unauthorized
+    // ONLY clear tokens and dispatch auth expiration on explicit 401 matching the active stored token
     if (status === 401 && !isAuthExempt) {
-      // Clear client session tokens
-      localStorage.removeItem('reusecampus_token');
-      localStorage.removeItem('reusecampus_user');
+      const rawAuthHeader =
+        typeof config?.headers?.get === 'function'
+          ? config.headers.get('Authorization') || config.headers.get('authorization')
+          : config?.headers?.Authorization || config?.headers?.authorization;
+      const requestToken =
+        typeof rawAuthHeader === 'string' && rawAuthHeader.startsWith('Bearer ')
+          ? rawAuthHeader.slice(7).trim()
+          : null;
 
-      // Dispatch global auth expiration event for React context synchronization
-      window.dispatchEvent(new Event('reusecampus-auth-expired'));
+      const rawCurrentToken = localStorage.getItem('reusecampus_token');
+      const currentToken =
+        rawCurrentToken &&
+        rawCurrentToken !== 'null' &&
+        rawCurrentToken !== 'undefined' &&
+        rawCurrentToken.trim() !== ''
+          ? rawCurrentToken.trim()
+          : null;
+
+      if (requestToken && currentToken && requestToken === currentToken) {
+        localStorage.removeItem('reusecampus_token');
+        localStorage.removeItem('reusecampus_user');
+        window.dispatchEvent(new Event('reusecampus-auth-expired'));
+      }
     }
 
     return Promise.reject(error);

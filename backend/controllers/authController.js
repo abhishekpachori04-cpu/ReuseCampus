@@ -190,9 +190,31 @@ export const loginUser = async (req, res) => {
  */
 export const getMe = async (req, res) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized',
+      });
+    }
+
+    const rawUser =
+      typeof req.user.toObject === 'function'
+        ? req.user.toObject()
+        : { ...req.user };
+
+    const {
+      password: _password,
+      passwordHash: _passwordHash,
+      resetOtpHash: _resetOtpHash,
+      resetOtpExpires: _resetOtpExpires,
+      resetOtpAttempts: _resetOtpAttempts,
+      lastOtpSentAt: _lastOtpSentAt,
+      ...safeUser
+    } = rawUser;
+
     return res.json({
       success: true,
-      data: req.user,
+      data: safeUser,
     });
   } catch (error) {
     console.error('[Get Me Error]:', error);
