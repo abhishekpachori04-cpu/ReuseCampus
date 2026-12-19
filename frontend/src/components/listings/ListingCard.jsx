@@ -94,11 +94,11 @@ const ListingCard = ({ item, listing: propListing }) => {
     <article
       onClick={handleCardClick}
       className={`group bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-500/40 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] hover:shadow-[0_20px_30px_-10px_rgba(15,23,42,0.1)] transition-all duration-300 hover:-translate-y-1 overflow-hidden flex flex-col cursor-pointer relative ${
-        isSold ? 'opacity-65 grayscale-[25%]' : ''
+        isSold ? 'opacity-65 grayscale-25%' : ''
       }`}
     >
       {/* Image Container with Aspect Ratio 4/3 */}
-      <div className="aspect-[4/3] bg-slate-100 relative overflow-hidden">
+      <div className="aspect-4/3 bg-slate-100 relative overflow-hidden">
         <img
           src={listing.imageUrl}
           alt={listing.title}
@@ -107,7 +107,7 @@ const ListingCard = ({ item, listing: propListing }) => {
           onLoad={() => setIsLoaded(true)}
           className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ${
             isLoaded ? 'opacity-100' : 'opacity-0'
-          } ${isSold ? 'grayscale-[35%]' : ''}`}
+          } ${isSold ? 'grayscale-25%' : ''}`}
           onError={(e) => {
             e.currentTarget.src = FALLBACK_IMAGE;
             setIsLoaded(true);
@@ -120,7 +120,7 @@ const ListingCard = ({ item, listing: propListing }) => {
             {listing.category}
           </span>
           {isFree && (
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md border border-emerald-400/40">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-linear-to-r from-emerald-600 to-teal-600 text-white shadow-md border border-emerald-400/40">
               🎁 FREE
             </span>
           )}
@@ -243,13 +243,13 @@ const ListingCard = ({ item, listing: propListing }) => {
         <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {/* Seller avatar initial with gradient ring */}
-            <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-500 p-[1.5px] shrink-0">
+            <div className="w-6 h-6 rounded-full bg-linear-to-tr from-emerald-500 to-teal-500 p-[1.5px] shrink-0">
               <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-[10px] font-bold text-slate-800">
                 {sellerInitial}
               </div>
             </div>
             <div className="flex items-center gap-1 min-w-0">
-              <span className="text-xs font-semibold text-slate-700 truncate max-w-[110px]">
+              <span className="text-xs font-semibold text-slate-700 truncate max-w-27.5">
                 {sellerName}
               </span>
               <CheckCircle2
